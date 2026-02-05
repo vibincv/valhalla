@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/Vibin/Workspace/valhalla/**)",
+      "Bash(find:*)",
+      "Read(//c/Users/Vibin/Workspace/graphhopper/reader-gtfs/**)",
+      "Read(//c/Users/Vibin/Workspace/graphhopper/**)",
+      "Bash(dir:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

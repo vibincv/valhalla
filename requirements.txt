@@ -1,0 +1,28 @@
+# Python dependencies for Valhalla testing and development
+
+# Core dependencies
+requests>=2.31.0
+urllib3>=2.0.0
+
+# Optional: For advanced data processing
+# pandas>=2.0.0
+# geopandas>=0.13.0
+# shapely>=2.0.0
+
+# Optional: For Redis integration (traffic overlay)
+# redis>=5.0.0
+# hiredis>=2.2.0
+
+# Optional: For PostgreSQL integration (historical data)
+# psycopg2-binary>=2.9.0
+# sqlalchemy>=2.0.0
+
+# Optional: For API development
+# fastapi>=0.100.0
+# uvicorn[standard]>=0.23.0
+# pydantic>=2.0.0
+
+# Optional: For testing
+# pytest>=7.4.0
+# pytest-asyncio>=0.21.0
+# httpx>=0.24.0

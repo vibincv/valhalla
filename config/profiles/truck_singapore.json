@@ -1,0 +1,83 @@
+{
+  "costing": "truck",
+  "name": "Singapore Truck Profile",
+  "costing_options": {
+    "truck": {
+      "maneuver_penalty": 15,
+      "gate_cost": 30,
+      "gate_penalty": 300,
+      "private_access_penalty": 450,
+      "toll_booth_cost": 15,
+      "toll_booth_penalty": 0,
+      "ferry_cost": 300,
+      "use_ferry": 0.5,
+      "use_highways": 1.0,
+      "use_tolls": 1.0,
+      "use_living_streets": 0.1,
+      "service_penalty": 15,
+      "country_crossing_cost": 600,
+      "country_crossing_penalty": 1.5,
+      "shortest": false,
+      "exclude_unpaved": true,
+      "top_speed": 60,
+      "fixed_speed": 0,
+      "ignore_restrictions": false,
+      "ignore_oneways": false,
+      "ignore_access": false,
+      "ignore_closures": false,
+      "height": 4.11,
+      "width": 2.6,
+      "length": 21.5,
+      "weight": 42.0,
+      "axle_load": 9.0,
+      "axle_count": 5,
+      "hazmat": false
+    }
+  },
+  "region_specific": {
+    "restricted_zones": {
+      "cbd": {
+        "enabled": true,
+        "restricted_hours": ["07:00-19:00"],
+        "weekdays_only": true,
+        "penalty": 1000
+      },
+      "residential": {
+        "enabled": true,
+        "restricted_hours": ["23:00-05:00"],
+        "penalty": 800
+      }
+    },
+    "weight_restrictions": {
+      "urban_roads": {
+        "max_weight": 24000,
+        "max_axle_load": 7000
+      },
+      "residential": {
+        "max_weight": 10000,
+        "max_axle_load": 5000
+      }
+    },
+    "height_restrictions": {
+      "underpasses": [
+        {"location": "Chinatown", "max_height": 3.8},
+        {"location": "Little India", "max_height": 3.6}
+      ]
+    },
+    "time_windows": {
+      "delivery_hours": ["06:00-22:00"],
+      "loading_zones": ["07:00-10:00", "14:00-17:00"]
+    },
+    "speed_limits": {
+      "expressway": 60,
+      "urban": 40,
+      "residential": 30
+    },
+    "erp_zones": {
+      "enabled": true,
+      "cost_multiplier": 1.5,
+      "heavy_vehicle_surcharge": true
+    }
+  },
+  "description": "Commercial truck routing profile for Singapore with weight, height, and time restrictions"
+}

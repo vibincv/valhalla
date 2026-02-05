@@ -1,0 +1,71 @@
+# Valhalla data files
+data/valhalla_tiles/
+data/*.osm.pbf
+data/*.tar
+data/admins.sqlite
+data/timezones.sqlite
+data/admin_data/
+data/timezone_data/
+data/duplicateways.txt
+data/file_hashes.txt
+
+# OSM extracts
+osm/extracts/*.osm.pbf
+osm/extracts/*.osm
+
+# Logs
+logs/*.log
+logs/*.txt
+
+# Environment variables
+.env
+
+# Docker volumes
+*.tar
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS - macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# OS - Windows
+Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+# OS - Linux
+*~
+.directory
+
+# Temporary files
+*.tmp
+*.bak
+*.old
+NUL

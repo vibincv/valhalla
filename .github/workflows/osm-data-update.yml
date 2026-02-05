@@ -1,0 +1,158 @@
+name: OSM Data Update
+
+on:
+  schedule:
+    # Run weekly on Sunday at 2 AM UTC
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Force rebuild even if no changes detected'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  check-osm-updates:
+    name: Check for OSM Updates
+    runs-on: ubuntu-latest
+    outputs:
+      has_updates: ${{ steps.check.outputs.has_updates }}
+      osm_md5: ${{ steps.check.outputs.osm_md5 }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check OSM data freshness
+        id: check
+        run: |
+          OSM_URL="https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf"
+          MD5_URL="${OSM_URL}.md5"
+
+          # Download current MD5
+          current_md5=$(curl -s ${MD5_URL} | cut -d' ' -f1)
+          echo "Current OSM MD5: ${current_md5}"
+          echo "osm_md5=${current_md5}" >> $GITHUB_OUTPUT
+
+          # Check if we have a previous MD5
+          if [ -f .osm-md5 ]; then
+            previous_md5=$(cat .osm-md5)
+            echo "Previous OSM MD5: ${previous_md5}"
+
+            if [ "${current_md5}" != "${previous_md5}" ] || [ "${{ inputs.force_rebuild }}" == "true" ]; then
+              echo "has_updates=true" >> $GITHUB_OUTPUT
+              echo "✓ OSM data has been updated"
+            else
+              echo "has_updates=false" >> $GITHUB_OUTPUT
+              echo "ℹ No OSM updates detected"
+            fi
+          else
+            echo "has_updates=true" >> $GITHUB_OUTPUT
+            echo "ℹ No previous MD5 found, will build tiles"
+          fi
+
+  build-tiles:
+    name: Build Valhalla Tiles
+    runs-on: ubuntu-latest
+    needs: check-osm-updates
+    if: needs.check-osm-updates.outputs.has_updates == 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Download OSM data
+        run: |
+          mkdir -p data/osm
+          cd data/osm
+          wget -c https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf
+          wget -c https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf.md5
+          md5sum -c malaysia-singapore-brunei-latest.osm.pbf.md5
+          echo "✓ OSM data downloaded and verified"
+
+      - name: Build tiles with Docker
+        run: |
+          docker-compose up -d
+          echo "Waiting for tile build to complete..."
+
+          # Monitor logs for completion
+          timeout 3600 docker-compose logs -f valhalla &
+          LOG_PID=$!
+
+          # Wait for service to be ready (tiles built)
+          for i in {1..360}; do
+            if curl -s http://localhost:8002/status > /dev/null 2>&1; then
+              echo "✓ Tile build completed successfully"
+              kill $LOG_PID || true
+              break
+            fi
+            sleep 10
+          done
+
+      - name: Test routing
+        run: |
+          # Test a basic route
+          response=$(curl -s -X POST http://localhost:8002/route \
+            -H "Content-Type: application/json" \
+            -d '{
+              "locations": [
+                {"lat": 1.2897, "lon": 103.8501},
+                {"lat": 1.3644, "lon": 103.9915}
+              ],
+              "costing": "auto"
+            }')
+
+          # Verify route was calculated
+          distance=$(echo "$response" | jq -r '.trip.summary.length')
+          if [ "$distance" != "null" ] && [ -n "$distance" ]; then
+            echo "✓ Routing test passed: ${distance} km"
+          else
+            echo "✗ Routing test failed"
+            echo "$response" | jq .
+            exit 1
+          fi
+
+      - name: Export tiles
+        run: |
+          docker-compose exec -T valhalla tar czf /custom_files/valhalla_tiles.tar.gz /custom_files/valhalla_tiles
+          docker cp valhalla-singapore:/custom_files/valhalla_tiles.tar.gz ./data/
+
+      - name: Upload tiles artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: valhalla-tiles-${{ needs.check-osm-updates.outputs.osm_md5 }}
+          path: data/valhalla_tiles.tar.gz
+          retention-days: 30
+
+      - name: Save OSM MD5
+        run: |
+          echo "${{ needs.check-osm-updates.outputs.osm_md5 }}" > .osm-md5
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git add .osm-md5
+          git commit -m "Update OSM data MD5 to ${{ needs.check-osm-updates.outputs.osm_md5 }}" || true
+          git push || true
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  notify:
+    name: Send Notification
+    runs-on: ubuntu-latest
+    needs: [check-osm-updates, build-tiles]
+    if: always()
+    steps:
+      - name: Notify on success
+        if: needs.build-tiles.result == 'success'
+        run: |
+          echo "✓ OSM data updated and tiles rebuilt successfully"
+          # Add notification logic here (Slack, email, etc.)
+
+      - name: Notify on failure
+        if: needs.build-tiles.result == 'failure'
+        run: |
+          echo "✗ Tile build failed"
+          # Add notification logic here (Slack, email, etc.)

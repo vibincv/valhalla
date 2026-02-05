@@ -1,0 +1,27 @@
+version: '3.8'
+
+services:
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: valhalla-singapore
+    ports:
+      - "8802:8002"
+    volumes:
+      - ./data:/custom_files
+      - ./config:/config
+    environment:
+      # Tile building configuration
+      - tile_urls=https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf
+      - build_elevation=False
+      - build_admins=True
+      - build_time_zones=True
+      - force_rebuild=False
+      - serve_tiles=True
+      - use_tiles_ignore_pbf=True
+    restart: unless-stopped
+    networks:
+      - valhalla-network
+
+networks:
+  valhalla-network:
+    driver: bridge
