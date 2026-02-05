@@ -2,9 +2,14 @@
 
 Production-ready Valhalla routing engine for Singapore with automated tile building, comprehensive testing, and CI/CD pipeline.
 
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen)]()
-[![Docker](https://img.shields.io/badge/docker-ready-blue)]()
-[![License](https://img.shields.io/badge/license-MIT-green)]()
+[![GitHub Actions](https://github.com/vibincv/valhalla/workflows/Build%20and%20Test/badge.svg)](https://github.com/vibincv/valhalla/actions)
+[![Docker Ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](https://github.com/vibincv/valhalla/blob/main/docker-compose.yml)
+[![Test Coverage](https://img.shields.io/badge/tests-11%2F11%20passing-success?logo=github-actions&logoColor=white)](https://github.com/vibincv/valhalla/blob/main/RIDE_HAILING_TEST_REPORT.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/vibincv/valhalla/blob/main/LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/vibincv/valhalla)
+[![Valhalla](https://img.shields.io/badge/valhalla-3.5.1-blue?logo=openstreetmap&logoColor=white)](https://github.com/valhalla/valhalla)
+[![OSM Data](https://img.shields.io/badge/OSM-Singapore-7EBC6F?logo=openstreetmap&logoColor=white)](https://download.geofabrik.de/asia/malaysia-singapore-brunei.html)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/vibincv/valhalla/pulls)
 
 ## Features
 
