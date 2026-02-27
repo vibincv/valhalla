@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  postgres-erp:
+    image: postgis/postgis:15-3.3
+    container_name: postgres-erp
+    environment:
+      POSTGRES_DB: erp_db
+      POSTGRES_USER: erp_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erp_password}
+    volumes:
+      - postgres-erp-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    ports:
+      - "5433:5432"
+    networks:
+      - erp-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp_user -d erp_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  erp-plugin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: erp-plugin
+    environment:
+      # Database
+      POSTGRES_HOST: postgres-erp
+      POSTGRES_PORT: 5432
+      POSTGRES_DATABASE: erp_db
+      POSTGRES_USER: erp_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erp_password}
+
+      # LTA DataMall
+      LTA_API_KEY: ${LTA_API_KEY}
+      LTA_BASE_URL: https://datamall2.mytransport.sg/ltaodataservice
+
+      # Plugin config
+      PLUGIN_NAME: erp
+      PLUGIN_VERSION: 1.0.0
+      LOG_LEVEL: INFO
+
+      # Toll settings
+      DUPLICATE_THRESHOLD_MINUTES: 5
+    ports:
+      - "8803:8000"
+    depends_on:
+      postgres-erp:
+        condition: service_healthy
+    networks:
+      - erp-network
+    restart: unless-stopped
+    volumes:
+      - ./logs:/app/logs
+
+networks:
+  erp-network:
+    driver: bridge
+
+volumes:
+  postgres-erp-data:

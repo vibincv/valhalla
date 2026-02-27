@@ -1,0 +1,455 @@
+"""
+Valhalla-Traffic Bridge Service
+Port: 8805
+
+Connects Valhalla routing engine with real-time traffic data.
+
+Endpoints:
+  POST /route/live              - Route with live traffic
+  POST /route/avoid-incidents   - Route avoiding incidents
+  POST /route/alternatives      - Get alternative routes with traffic comparison
+  GET  /health                  - Health check
+  POST /admin/rebuild-mapping   - Rebuild OSM-LTA road mapping
+"""
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Dict, List, Optional
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+from src.config import settings
+from src.database import init_db
+from src.models import (
+    RouteRequest,
+    TrafficRouteResponse,
+    AlternativeRoutesResponse,
+    HealthResponse,
+)
+from src.services.cost_calculator import TrafficCostCalculator
+from src.services.route_processor import RouteProcessor
+
+# NEW: SOLID architecture with dependency injection
+from src.infrastructure.factory import create_default_traffic_service
+from src.application.traffic_service import TrafficService
+
+logging.basicConfig(
+    level=getattr(logging, settings.log_level),
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+# ── Global instances ──────────────────────────────────────────────────────────
+
+# NEW: SOLID architecture service (replaces cost_calculator eventually)
+traffic_service: Optional[TrafficService] = None
+
+# Legacy: Still used by route_processor (will be refactored)
+cost_calculator: Optional[TrafficCostCalculator] = None
+route_processor: Optional[RouteProcessor] = None
+
+
+# ── App Lifespan ──────────────────────────────────────────────────────────────
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global cost_calculator, route_processor, traffic_service
+
+    logger.info(f"Starting {settings.service_name} v{settings.service_version}")
+
+    # Initialize database tables
+    try:
+        logger.info("Initializing database tables...")
+        init_db()
+        logger.info("✓ Database tables initialized")
+    except Exception as e:
+        logger.warning(f"Database initialization warning: {e}")
+
+    # NEW: Initialize SOLID architecture traffic service
+    logger.info("Initializing SOLID architecture traffic service...")
+    traffic_service = create_default_traffic_service(
+        traffic_api_url=settings.traffic_plugin_url
+    )
+    logger.info("✓ Traffic service initialized (SOLID architecture)")
+
+    # LEGACY: Initialize old services (backward compatibility)
+    cost_calculator = TrafficCostCalculator(
+        traffic_api_url=settings.traffic_plugin_url
+    )
+    route_processor = RouteProcessor(
+        valhalla_url=settings.valhalla_url,
+        traffic_api_url=settings.traffic_plugin_url,
+        cost_calculator=cost_calculator,
+    )
+
+    logger.info(f"✓ Valhalla URL: {settings.valhalla_url}")
+    logger.info(f"✓ Traffic Plugin URL: {settings.traffic_plugin_url}")
+    logger.info(f"✓ Region: Singapore (default)")
+    logger.info(
+        f"✓ Bridge Service ready — http://{settings.api_host}:{settings.api_port}"
+    )
+
+    yield
+
+    logger.info("Valhalla-Traffic Bridge shut down")
+
+
+# ── App Setup ─────────────────────────────────────────────────────────────────
+
+app = FastAPI(
+    title="Valhalla-Traffic Bridge",
+    description=(
+        "Traffic-aware routing bridge between Valhalla and LTA traffic data.\n\n"
+        "**Features:**\n"
+        "- Real-time traffic-adjusted ETAs\n"
+        "- Incident avoidance routing\n"
+        "- Alternative route suggestions\n"
+        "- Dynamic edge cost calculation\n"
+    ),
+    version=settings.service_version,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+
+@app.get("/health", response_model=HealthResponse)
+async def health():
+    """Health check for bridge service."""
+    valhalla_ok = await _check_service(f"{settings.valhalla_url}/status")
+    traffic_ok = await _check_service(f"{settings.traffic_plugin_url}/health")
+
+    return HealthResponse(
+        status="healthy" if (valhalla_ok and traffic_ok) else "degraded",
+        service=settings.service_name,
+        version=settings.service_version,
+        valhalla_connected=valhalla_ok,
+        traffic_plugin_connected=traffic_ok,
+        timestamp=datetime.utcnow().isoformat(),
+    )
+
+
+@app.post("/route/live", response_model=TrafficRouteResponse)
+async def route_with_live_traffic(request: RouteRequest):
+    """
+    Get route with real-time traffic-adjusted ETA.
+
+    **Traffic control:**
+    - Set `with_traffic: false` to disable traffic adjustments
+    - Set `with_traffic: true` to enable traffic adjustments (default)
+
+    **Traffic adjustments:**
+    - Speed bands (LTA TrafficSpeedBands API)
+    - Incidents (LTA TrafficIncidents API)
+    - Estimated travel times (LTA EstTravelTimes API)
+
+    **Response includes:**
+    - Original route from Valhalla
+    - Traffic-adjusted ETA (if enabled)
+    - Delay estimate
+    - Nearby incidents
+    - Congestion level
+    """
+    try:
+        # Check if traffic is disabled by flag
+        if not request.with_traffic:
+            logger.info("Traffic disabled by request flag (with_traffic=false)")
+
+            # Get route from Valhalla without traffic adjustments
+            result = await route_processor.route_without_traffic(request.dict())
+            return result
+
+        # Process route with traffic
+        result = await route_processor.route_with_traffic(request.dict())
+        return result
+    except httpx.HTTPError as e:
+        logger.error(f"HTTP error during routing: {e}")
+        raise HTTPException(status_code=502, detail=f"Upstream service error: {e}")
+    except Exception as e:
+        logger.error(f"Error processing route: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/route/avoid-incidents", response_model=TrafficRouteResponse)
+async def route_avoiding_incidents(request: RouteRequest):
+    """
+    Get route that actively avoids traffic incidents.
+
+    **Avoidance strategy:**
+    - Creates exclusion zones around major incidents
+    - Accidents: 200m radius
+    - Road blocks: 300m radius
+    - Heavy traffic: 150m radius
+
+    **Returns:**
+    - Route avoiding incident zones
+    - List of avoided incidents
+    - Traffic-adjusted ETA
+    """
+    try:
+        result = await route_processor.route_avoiding_incidents(request.dict())
+        return result
+    except httpx.HTTPError as e:
+        logger.error(f"HTTP error during routing: {e}")
+        raise HTTPException(status_code=502, detail=f"Upstream service error: {e}")
+    except Exception as e:
+        logger.error(f"Error processing route: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/route/alternatives", response_model=AlternativeRoutesResponse)
+async def get_alternative_routes(request: RouteRequest):
+    """
+    Get multiple alternative routes with traffic comparison.
+
+    **Strategy:**
+    1. Primary route (fastest with traffic)
+    2. Alternative 1: Avoid highways (use arterial roads)
+    3. Alternative 2: Shortest distance
+
+    **Response includes:**
+    - Recommended route (fastest with traffic)
+    - Alternative routes
+    - Traffic comparison for each route
+    - Time savings comparison
+    """
+    try:
+        result = await route_processor.get_alternatives_with_traffic(request.dict())
+        return result
+    except httpx.HTTPError as e:
+        logger.error(f"HTTP error during routing: {e}")
+        raise HTTPException(status_code=502, detail=f"Upstream service error: {e}")
+    except Exception as e:
+        logger.error(f"Error processing alternatives: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/admin/rebuild-mapping")
+async def rebuild_osm_lta_mapping():
+    """
+    Administrative endpoint to rebuild OSM-LTA road mapping.
+
+    **Warning:** This is a heavy operation (5-10 minutes).
+
+    **Steps:**
+    1. Export Valhalla edges to GeoJSON
+    2. Fetch current LTA speed bands
+    3. Spatial matching with confidence scoring
+    4. Update mapping database
+
+    **Returns:**
+    - Mapping statistics
+    - Average confidence score
+    - Total roads mapped
+    """
+    try:
+        from src.services.road_mapper import RoadMapper
+
+        mapper = RoadMapper()
+        stats = await mapper.rebuild_mapping()
+
+        # Reload the cost calculator's speed lookup cache
+        if cost_calculator:
+            cost_calculator.speed_lookup.reload_cache()
+
+        return {
+            "status": "success",
+            "statistics": stats,
+            "timestamp": datetime.utcnow().isoformat(),
+        }
+    except Exception as e:
+        logger.error(f"Error rebuilding mapping: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/admin/speed-lookup-stats")
+async def get_speed_lookup_stats():
+    """
+    Get statistics about the per-segment speed lookup service.
+
+    **Returns:**
+    - Total OSM-LTA mappings in cache
+    - Average mapping confidence
+    - Coverage statistics
+    - Cache status
+    """
+    try:
+        if not cost_calculator:
+            return {
+                "status": "not_initialized",
+                "message": "Cost calculator not initialized",
+            }
+
+        stats = cost_calculator.get_speed_lookup_stats()
+
+        return {
+            "status": "ok",
+            "speed_lookup": stats,
+            "timestamp": datetime.utcnow().isoformat(),
+        }
+    except Exception as e:
+        logger.error(f"Error getting speed lookup stats: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── NEW: SOLID Architecture Endpoints ─────────────────────────────────────────
+
+
+@app.get("/regions")
+async def get_supported_regions():
+    """
+    Get list of supported regions.
+
+    **NEW: SOLID Architecture Endpoint**
+
+    Shows which regions are available for routing.
+    Each region has its own traffic data providers.
+
+    **Returns:**
+    - List of region names
+    - Configuration for each region
+
+    **Example:**
+    ```json
+    {
+        "regions": ["singapore", "newyork"],
+        "default": "singapore"
+    }
+    ```
+
+    **To add a new region:**
+    1. Implement traffic providers for the region
+    2. Add to factory registry
+    3. Region automatically appears here!
+    """
+    from src.infrastructure.factory import TrafficProviderFactory
+
+    return {
+        "regions": TrafficProviderFactory.supported_regions(),
+        "default": "singapore",
+        "architecture": "SOLID",
+        "extensibility": "Plugin-based - easy to add new regions"
+    }
+
+
+@app.get("/architecture/info")
+async def get_architecture_info():
+    """
+    Get information about the SOLID architecture.
+
+    **NEW: SOLID Architecture Endpoint**
+
+    Shows how the system follows SOLID principles and design patterns.
+
+    **Returns:**
+    - SOLID principles compliance
+    - Design patterns used
+    - How to extend the system
+    """
+    return {
+        "architecture": "SOLID Principles + Clean Architecture",
+        "principles": {
+            "single_responsibility": {
+                "description": "Each class has one reason to change",
+                "examples": [
+                    "IncidentProvider: Only fetches incidents",
+                    "SpeedProvider: Only fetches speeds",
+                    "TrafficService: Only orchestrates workflow"
+                ]
+            },
+            "open_closed": {
+                "description": "Open for extension, closed for modification",
+                "examples": [
+                    "Add new region without changing existing code",
+                    "Add new traffic API by implementing interface"
+                ]
+            },
+            "liskov_substitution": {
+                "description": "Implementations can be swapped transparently",
+                "examples": [
+                    "Swap Singapore LTA for NYC DOT",
+                    "Use Google Traffic instead of HERE"
+                ]
+            },
+            "interface_segregation": {
+                "description": "Small, focused interfaces",
+                "examples": [
+                    "ITrafficIncidentProvider",
+                    "ITrafficSpeedProvider",
+                    "ITrafficEstimateProvider"
+                ]
+            },
+            "dependency_inversion": {
+                "description": "Depend on abstractions, not concretions",
+                "examples": [
+                    "TrafficService uses interfaces",
+                    "Factory provides implementations"
+                ]
+            }
+        },
+        "design_patterns": {
+            "factory": "TrafficProviderFactory creates region-specific services",
+            "strategy": "Different regions use different traffic strategies",
+            "dependency_injection": "All dependencies injected via constructor",
+            "adapter": "Convert external API formats to domain models"
+        },
+        "how_to_extend": {
+            "add_region": [
+                "1. Create infrastructure/providers/{region}/ directory",
+                "2. Implement 5 interfaces for the region",
+                "3. Add entry to TrafficProviderFactory.PROVIDERS",
+                "4. Done! No other code changes needed"
+            ],
+            "add_traffic_api": [
+                "1. Create new provider implementing ITrafficSpeedProvider",
+                "2. Inject it instead of current provider",
+                "3. System works without changes"
+            ]
+        },
+        "benefits": [
+            "Easy to test (mock interfaces)",
+            "Easy to extend (add regions)",
+            "Easy to maintain (single responsibility)",
+            "Easy to understand (clear separation of concerns)"
+        ]
+    }
+
+
+# ── Helper Functions ──────────────────────────────────────────────────────────
+
+
+async def _check_service(url: str) -> bool:
+    """Check if a service is reachable."""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(url)
+            return response.status_code == 200
+    except Exception:
+        return False
+
+
+# ── Run ───────────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        app,
+        host=settings.api_host,
+        port=settings.api_port,
+        log_level=settings.log_level.lower(),
+    )

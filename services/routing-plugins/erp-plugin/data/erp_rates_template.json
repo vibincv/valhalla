@@ -1,0 +1,54 @@
+{
+  "metadata": {
+    "version": "2026-01-02",
+    "effective_date": "2026-01-02",
+    "source_file": "LTA_ERP_Rates_02Jan2026.pdf",
+    "lta_announcement_url": "https://www.lta.gov.sg/content/ltagov/en/newsroom/2025/11/news-releases/revised_erp_rates_24nov25.html",
+    "description": "ERP rates effective from 2 January 2026",
+    "prepared_by": "Operations Team",
+    "prepared_at": "2025-12-15T10:00:00+08:00",
+    "notes": "Rates increased by $1 at 4 expressway locations during 9 time periods"
+  },
+  "rates": [
+    {
+      "zone_id": "CT1",
+      "vehicle_type": "Passenger Cars",
+      "day_type": "Weekdays",
+      "start_time": "07:30",
+      "end_time": "08:00",
+      "charge": 2.00
+    },
+    {
+      "zone_id": "CT1",
+      "vehicle_type": "Passenger Cars",
+      "day_type": "Weekdays",
+      "start_time": "08:00",
+      "end_time": "08:30",
+      "charge": 2.50
+    },
+    {
+      "zone_id": "CT1",
+      "vehicle_type": "Motorcycles",
+      "day_type": "Weekdays",
+      "start_time": "07:30",
+      "end_time": "08:00",
+      "charge": 1.00
+    },
+    {
+      "zone_id": "CT1",
+      "vehicle_type": "Passenger Cars",
+      "day_type": "Saturday",
+      "start_time": "08:00",
+      "end_time": "09:00",
+      "charge": 1.50
+    },
+    {
+      "zone_id": "PIE",
+      "vehicle_type": "Passenger Cars",
+      "day_type": "Weekdays",
+      "start_time": "07:00",
+      "end_time": "08:00",
+      "charge": 3.00
+    }
+  ]
+}
