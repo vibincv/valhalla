@@ -1,0 +1,57 @@
+# Combined Dockerfile - Traffic Plugin + Traffic Bridge
+# Use this for simpler deployments (not recommended for production)
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    curl \
+    supervisor \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy both services
+COPY services/routing-plugins/traffic-plugin /app/traffic-plugin
+COPY services/valhalla-traffic-bridge /app/traffic-bridge
+
+# Install Python dependencies for both services
+RUN pip install --no-cache-dir -r /app/traffic-plugin/requirements.txt
+RUN pip install --no-cache-dir -r /app/traffic-bridge/requirements.txt
+
+# Configure supervisord to run both services
+RUN mkdir -p /var/log/supervisor
+
+COPY <<EOF /etc/supervisor/conf.d/services.conf
+[supervisord]
+nodaemon=true
+user=root
+
+[program:traffic-plugin]
+command=python -m uvicorn traffic-plugin.src.main:app --host 0.0.0.0 --port 8804
+directory=/app
+autostart=true
+autorestart=true
+stderr_logfile=/var/log/supervisor/traffic-plugin.err.log
+stdout_logfile=/var/log/supervisor/traffic-plugin.out.log
+
+[program:traffic-bridge]
+command=python -m uvicorn traffic-bridge.src.main:app --host 0.0.0.0 --port 8805
+directory=/app
+autostart=true
+autorestart=true
+stderr_logfile=/var/log/supervisor/traffic-bridge.err.log
+stdout_logfile=/var/log/supervisor/traffic-bridge.out.log
+EOF
+
+# Expose both ports
+EXPOSE 8804 8805
+
+# Health check for traffic-bridge (main service)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:8805/health || exit 1
+
+# Run supervisord
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]

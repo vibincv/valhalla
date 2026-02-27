@@ -18,11 +18,11 @@
   "additional_data": {
     "elevation": "/custom_files/valhalla_tiles"
   },
+  "_note_elevation": "Elevation data exists in tiles but is NOT used for Singapore routing due to flat topography. Vehicle height restrictions are handled separately in costing profiles.",
   "loki": {
     "actions": [
       "locate",
       "route",
-      "height",
       "sources_to_targets",
       "optimized_route",
       "isochrone",
@@ -217,7 +217,7 @@
       "max_best_paths_shape": 100
     },
     "skadi": {
-      "max_shape": 500000,
+      "max_shape": 0,
       "min_resample": 10.0
     },
     "max_exclude_locations": 50,

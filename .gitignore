@@ -9,16 +9,39 @@ data/timezone_data/
 data/duplicateways.txt
 data/file_hashes.txt
 
+# Root-level OSM/data files (should be in data/ directory)
+/*.osm.pbf
+/*.geojson
+
+# Traffic data (generated/temporary)
+data/traffic_tiles_proper/
+data/traffic_speeds.csv
+data/edges_sample.txt
+data/valhalla_edges_export.txt
+data/ways_to_edges*.csv
+data/*.geojson
+
+# Archive directory
+archive/
+
 # OSM extracts
 osm/extracts/*.osm.pbf
 osm/extracts/*.osm
 
 # Logs
+logs/
 logs/*.log
 logs/*.txt
+*.log
+services/*/logs/
 
 # Environment variables
 .env
+.env.local
+.env.*.local
+
+# Claude AI settings
+.claude/settings.local.json
 
 # Docker volumes
 *.tar
@@ -68,4 +91,22 @@ $RECYCLE.BIN/
 *.tmp
 *.bak
 *.old
+*-old.*
+backup-*
 NUL
+
+# Test outputs
+test_output/
+test-examples.md
+
+# Docker compose overrides
+docker-compose.override.yml
+docker-compose-*.yml
+
+# CI/CD (if not using)
+.circleci/
+
+# Database files
+*.sqlite
+*.sqlite3
+*.db
